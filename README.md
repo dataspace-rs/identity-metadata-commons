@@ -6,7 +6,7 @@ and its [client](https://github.com/dataspace-rs/identity-metadata-client):
 - **Organizations**: the identity metadata of an organization, a schema.org
   [`Organization`](https://schema.org/Organization) as a JSON-LD document compacted with the
   `https://schema.org` context (`OrganizationDocument`, `OrganizationGraph`, `Location`, `Place`,
-  `Address`, `PostalAddress`).
+  `Address`, `PostalAddress`, `GeoShape`).
 - **Trusted issuers**: the OpenID providers whose tokens may update an organization, validated by
   token introspection (RFC 7662) or by JWT verification with the provider's `jwks_uri`
   (`NewIssuer`, `TrustedIssuer`, `ValidationMethod`).
@@ -23,7 +23,7 @@ identity-metadata-commons = "0.2.0"
 ```
 
 ```rust
-use identity_metadata_commons::{NewIssuer, OrganizationDocument};
+use identity_metadata_commons::{GeoShape, NewIssuer, OrganizationDocument};
 
 let organization = OrganizationDocument::new(
   // `parse` fails on an invalid identifier, e.g. a SIRET with a wrong check digit.
@@ -32,7 +32,8 @@ let organization = OrganizationDocument::new(
 )
 .with_legal_name("Example SAS")
 .with_location("Paris, France")
-.with_logo("https://example.com/logo.png");
+.with_logo("https://example.com/logo.png")
+.with_area_served([GeoShape::country("FR"), GeoShape::country("BE")]);
 
 let json = serde_json::to_string_pretty(&organization)?;
 
@@ -49,7 +50,11 @@ let issuer = NewIssuer::jwks("https://auth.example.com/realms/example").with_aud
   "name": "Example",
   "legalName": "Example SAS",
   "location": "Paris, France",
-  "logo": "https://example.com/logo.png"
+  "logo": "https://example.com/logo.png",
+  "areaServed": [
+    {"@type": "GeoShape", "addressCountry": "FR"},
+    {"@type": "GeoShape", "addressCountry": "BE"}
+  ]
 }
 ```
 
