@@ -23,6 +23,7 @@ macro_rules! type_marker {
 type_marker!(OrganizationType, Organization);
 type_marker!(PlaceType, Place);
 type_marker!(PostalAddressType, PostalAddress);
+type_marker!(GeoShapeType, GeoShape);
 
 /// Identity metadata of an organization: a schema.org `Organization` as a JSON-LD document
 /// compacted with the schema.org context. Unknown properties are rejected.
@@ -44,7 +45,11 @@ type_marker!(PostalAddressType, PostalAddress);
         "@type": "Place",
         "name": "Head office",
         "address": {"@type": "PostalAddress", "addressLocality": "Paris", "addressCountry": "FR"}
-      }
+      },
+      "areaServed": [
+        {"@type": "GeoShape", "addressCountry": "FR"},
+        {"@type": "GeoShape", "addressCountry": "BE"}
+      ]
     })
   )
 )]
@@ -79,6 +84,9 @@ pub struct OrganizationDocument {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "utoipa", schema(format = "uri"))]
   pub logo: Option<String>,
+  /// Countries where the organization is active.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub area_served: Option<Vec<GeoShape>>,
 }
 
 impl OrganizationDocument {
@@ -94,6 +102,7 @@ impl OrganizationDocument {
       legal_name: None,
       location: None,
       logo: None,
+      area_served: None,
     }
   }
 
@@ -109,6 +118,11 @@ impl OrganizationDocument {
 
   pub fn with_logo(mut self, logo: impl Into<String>) -> Self {
     self.logo = Some(logo.into());
+    self
+  }
+
+  pub fn with_area_served(mut self, area_served: impl IntoIterator<Item = GeoShape>) -> Self {
+    self.area_served = Some(area_served.into_iter().collect());
     self
   }
 
@@ -241,6 +255,27 @@ impl PostalAddress {
   }
 }
 
+/// schema.org `GeoShape` of a country, given by its `addressCountry`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeoShape {
+  #[serde(rename = "@type")]
+  pub kind: GeoShapeType,
+  /// ISO 3166-1 alpha-2 country code.
+  #[cfg_attr(feature = "utoipa", schema(example = "FR"))]
+  pub address_country: String,
+}
+
+impl GeoShape {
+  pub fn country(code: impl Into<String>) -> Self {
+    Self {
+      kind: GeoShapeType::GeoShape,
+      address_country: code.into(),
+    }
+  }
+}
+
 /// The registered organizations, as a JSON-LD graph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -278,7 +313,8 @@ mod tests {
         .into(),
       ),
       ..Default::default()
-    });
+    })
+    .with_area_served([GeoShape::country("CH"), GeoShape::country("BE")]);
     assert_eq!(
       serde_json::to_value(&org).unwrap(),
       json!({
@@ -291,7 +327,11 @@ mod tests {
           "@type": "Place",
           "name": "Head office",
           "address": {"@type": "PostalAddress", "addressLocality": "Paris", "addressCountry": "FR"}
-        }
+        },
+        "areaServed": [
+          {"@type": "GeoShape", "addressCountry": "CH"},
+          {"@type": "GeoShape", "addressCountry": "BE"}
+        ]
       })
     );
   }
@@ -324,6 +364,9 @@ mod tests {
       "unknown": "x"
     });
     assert!(serde_json::from_value::<OrganizationDocument>(doc).is_err());
+    let shape = |value| serde_json::from_value::<GeoShape>(value);
+    assert!(shape(json!({"@type": "GeoShape", "addressCountry": "CH", "name": "x"})).is_err());
+    assert!(shape(json!({"@type": "Place", "addressCountry": "CH"})).is_err());
   }
 
   #[test]
