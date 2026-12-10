@@ -13,7 +13,8 @@ mod problem;
 pub use identifier::{ISO6523_PREFIX, PartyId, PartyIdError};
 pub use issuer::{NewIssuer, TrustedIssuer, ValidationMethod};
 pub use organization::{
-  Address, Location, OrganizationDocument, OrganizationGraph, OrganizationType, Place, PlaceType,
-  PostalAddress, PostalAddressType, SCHEMA_ORG_CONTEXT,
+  Address, GeoShape, GeoShapeType, Location, OrganizationDocument, OrganizationGraph,
+  OrganizationType, Place, PlaceType, PostalAddress, PostalAddressType, SCHEMA_ORG_CONTEXT,
 };
 pub use problem::ProblemDetails;
+pub use rust_iso3166::{self, CountryCode};
