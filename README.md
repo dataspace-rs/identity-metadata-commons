@@ -10,8 +10,8 @@ and its [client](https://github.com/dataspace-rs/identity-metadata-client):
 - **Trusted issuers**: the OpenID providers whose tokens may update an organization, validated by
   token introspection (RFC 7662) or by JWT verification with the provider's `jwks_uri`
   (`NewIssuer`, `TrustedIssuer`, `ValidationMethod`).
-- **Identifiers**: the identifier of an organization is an OASIS ebCore Party Id built on
-  ISO 6523, `urn:oasis:names:tc:ebcore:partyid-type:iso6523:<ICD>:<organization id>`, with
+- **Identifiers**: the identifiers of an organization (`identifier`: one, or an array of distinct
+  ones) are OASIS ebCore Party Ids built on ISO 6523, `urn:oasis:names:tc:ebcore:partyid-type:iso6523:<ICD>:<organization id>`, with
   check-digit validation of SIRENE, SIRET, DUNS and GLN identifiers (`PartyId`, `PartyIdError`).
 - **Errors**: RFC 9457 problem details, `application/problem+json` (`ProblemDetails`).
 
@@ -23,7 +23,7 @@ identity-metadata-commons = "0.2.0"
 ```
 
 ```rust
-use identity_metadata_commons::{GeoShape, NewIssuer, OrganizationDocument};
+use identity_metadata_commons::{GeoShape, NewIssuer, OrganizationDocument, rust_iso3166};
 
 let organization = OrganizationDocument::new(
   // `parse` fails on an invalid identifier, e.g. a SIRET with a wrong check digit.
@@ -33,7 +33,7 @@ let organization = OrganizationDocument::new(
 .with_legal_name("Example SAS")
 .with_location("Paris, France")
 .with_logo("https://example.com/logo.png")
-.with_area_served([GeoShape::country("FR"), GeoShape::country("BE")]);
+.with_area_served([GeoShape::country(rust_iso3166::FR), GeoShape::country(rust_iso3166::BE)]);
 
 let json = serde_json::to_string_pretty(&organization)?;
 
@@ -58,7 +58,9 @@ let issuer = NewIssuer::jwks("https://auth.example.com/realms/example").with_aud
 }
 ```
 
-Unknown properties are rejected on deserialization.
+With more than one identifier, added with `with_identifier`, `identifier` is an array.
+Unknown properties, invalid or duplicate identifiers and unknown country codes are rejected on
+deserialization.
 
 ## Features
 

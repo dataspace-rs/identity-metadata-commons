@@ -8,6 +8,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 /// Prefix of the identifiers: the OASIS ebCore Party Id Type URN for ISO 6523.
 pub const ISO6523_PREFIX: &str = "urn:oasis:names:tc:ebcore:partyid-type:iso6523:";
 
@@ -97,6 +99,21 @@ impl FromStr for PartyId {
 impl fmt::Display for PartyId {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "{ISO6523_PREFIX}{}:{}", self.icd, self.organization_id)
+  }
+}
+
+/// Written as its URN.
+impl Serialize for PartyId {
+  fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(self)
+  }
+}
+
+/// Read from its URN, which is validated as by [`FromStr`].
+impl<'de> Deserialize<'de> for PartyId {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    let value = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
+    value.parse().map_err(serde::de::Error::custom)
   }
 }
 

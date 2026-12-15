@@ -66,14 +66,18 @@ pub struct OrganizationDocument {
   pub id: Option<String>,
   #[serde(rename = "@type")]
   pub kind: OrganizationType,
-  /// OASIS ebCore Party Id built on ISO 6523:
+  /// OASIS ebCore Party Ids built on ISO 6523:
   /// `urn:oasis:names:tc:ebcore:partyid-type:iso6523:<ICD>:<organization id>`.
-  /// Unique among the organizations.
-  #[cfg_attr(
-    feature = "utoipa",
-    schema(example = "urn:oasis:names:tc:ebcore:partyid-type:iso6523:0002:552100554")
+  /// The `identifier` property: one URN, or an array of at least one distinct URN; a single
+  /// identifier is written as one URN.
+  #[serde(
+    rename = "identifier",
+    with = "identifiers",
+    default,
+    skip_serializing_if = "Vec::is_empty"
   )]
-  pub identifier: String,
+  #[cfg_attr(feature = "utoipa", schema(schema_with = identifiers::schema))]
+  pub identifiers: Vec<PartyId>,
   /// Common name of the organization.
   pub name: String,
   /// Official name of the organization.
@@ -92,19 +96,28 @@ pub struct OrganizationDocument {
 
 impl OrganizationDocument {
   /// A new document in the schema.org context, with the required properties; the identifier is
-  /// validated by parsing it into a [`PartyId`].
+  /// validated by parsing it into a [`PartyId`]. More identifiers are added with
+  /// [`with_identifier`](Self::with_identifier).
   pub fn new(identifier: PartyId, name: impl Into<String>) -> Self {
     Self {
       context: Some(Value::String(SCHEMA_ORG_CONTEXT.to_owned())),
       id: None,
       kind: OrganizationType::Organization,
-      identifier: identifier.to_string(),
+      identifiers: vec![identifier],
       name: name.into(),
       legal_name: None,
       location: None,
       logo: None,
       area_served: vec![],
     }
+  }
+
+  /// Adds `identifier`, unless the document already has it.
+  pub fn with_identifier(mut self, identifier: PartyId) -> Self {
+    if !self.identifiers.contains(&identifier) {
+      self.identifiers.push(identifier);
+    }
+    self
   }
 
   pub fn with_legal_name(mut self, legal_name: impl Into<String>) -> Self {
@@ -131,6 +144,63 @@ impl OrganizationDocument {
   pub fn organization_id(&self) -> Option<Uuid> {
     let id = self.id.as_deref()?;
     Uuid::parse_str(id.trim_end_matches('/').rsplit('/').next()?).ok()
+  }
+}
+
+/// (De)serialization of the `identifier` property: one Party Id or an array of them.
+mod identifiers {
+  use std::collections::HashSet;
+
+  use serde::de::Error;
+  use serde::{Deserializer, Serializer};
+  use serde_with::formats::PreferOne;
+  use serde_with::{DeserializeAs, OneOrMany, Same, SerializeAs};
+
+  use crate::PartyId;
+
+  type Format = OneOrMany<Same, PreferOne>;
+
+  pub fn serialize<S: Serializer>(
+    identifiers: &Vec<PartyId>,
+    serializer: S,
+  ) -> Result<S::Ok, S::Error> {
+    Format::serialize_as(identifiers, serializer)
+  }
+
+  /// Each identifier is validated by [`PartyId`]; the list must be non-empty, without duplicates.
+  pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<PartyId>, D::Error> {
+    let identifiers: Vec<PartyId> = Format::deserialize_as(deserializer)?;
+    if identifiers.is_empty() {
+      return Err(D::Error::invalid_length(0, &"at least one identifier"));
+    }
+    let mut seen = HashSet::with_capacity(identifiers.len());
+    if let Some(duplicate) = identifiers.iter().find(|id| !seen.insert(*id)) {
+      return Err(D::Error::custom(format_args!(
+        "duplicate identifier `{duplicate}`"
+      )));
+    }
+    Ok(identifiers)
+  }
+
+  #[cfg(feature = "utoipa")]
+  pub fn schema() -> utoipa::openapi::schema::Schema {
+    use utoipa::openapi::schema::{ArrayBuilder, ObjectBuilder, OneOfBuilder, Type};
+    let urn = || {
+      ObjectBuilder::new()
+        .schema_type(Type::String)
+        .examples(["urn:oasis:names:tc:ebcore:partyid-type:iso6523:0002:552100554"])
+    };
+    OneOfBuilder::new()
+      .item(urn())
+      .item(
+        ArrayBuilder::new()
+          .items(urn())
+          .min_items(Some(1))
+          .unique_items(true),
+      )
+      .description(Some("One URN, or an array of distinct URNs."))
+      .build()
+      .into()
   }
 }
 
@@ -384,6 +454,50 @@ mod tests {
     assert_eq!(
       serde_json::to_value(GeoShape::country(rust_iso3166::CH)).unwrap(),
       json!({"@type": "GeoShape", "addressCountry": "CH"})
+    );
+  }
+
+  #[test]
+  fn reads_one_or_many_identifiers() {
+    const SIREN: &str = "urn:oasis:names:tc:ebcore:partyid-type:iso6523:0002:552100554";
+    const SIRET: &str = "urn:oasis:names:tc:ebcore:partyid-type:iso6523:0009:55210055400013";
+    let doc = |identifier| {
+      serde_json::from_value::<OrganizationDocument>(json!({
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "identifier": identifier,
+        "name": "ACME"
+      }))
+    };
+    let one = doc(json!(SIREN)).unwrap();
+    assert_eq!(one.identifiers, vec![SIREN.parse::<PartyId>().unwrap()]);
+    assert_eq!(
+      serde_json::to_value(&one).unwrap()["identifier"],
+      json!(SIREN)
+    );
+
+    let many = doc(json!([SIREN, SIRET])).unwrap();
+    assert_eq!(many.identifiers.len(), 2);
+    assert_eq!(
+      serde_json::to_value(&many).unwrap()["identifier"],
+      json!([SIREN, SIRET])
+    );
+    assert_eq!(
+      many,
+      OrganizationDocument::new(SIREN.parse().unwrap(), "ACME")
+        .with_identifier(SIRET.parse().unwrap())
+        .with_identifier(SIREN.parse().unwrap())
+    );
+
+    assert!(doc(json!([])).is_err());
+    assert!(doc(json!([SIREN, SIREN])).is_err());
+    assert!(doc(json!("urn:x")).is_err());
+    assert!(
+      doc(json!([
+        SIREN,
+        "urn:oasis:names:tc:ebcore:partyid-type:iso6523:0002:552100555"
+      ]))
+      .is_err()
     );
   }
 
